@@ -58,7 +58,9 @@ class CrestronLight(LightEntity):
             self._unique_id = slugify(f"{DOMAIN}_{hub_name}_light_{self._name}")
 
     async def async_added_to_hass(self):
-        self._hub.register_callback(self.process_callback)
+        self._hub.register_callback(
+            self.process_callback, joins={f"a{self._brightness_join}", "available"}
+        )
 
     async def async_will_remove_from_hass(self):
         self._hub.remove_callback(self.process_callback)

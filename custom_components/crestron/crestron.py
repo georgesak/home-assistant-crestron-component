@@ -14,6 +14,7 @@ class CrestronXsig:
         self._serial = {}
         self._writer = None
         self._callbacks = set()
+        self._join_callbacks = {}
         self._server = None
         self._available = False
         self._sync_all_joins_callback = None
@@ -28,8 +29,7 @@ class CrestronXsig:
     async def stop(self):
         """ Stop TCP XSIG server """
         self._available = False
-        for callback in list(self._callbacks):
-            await callback("available", "False")
+        await self._notify("available", "False")
         _LOGGER.info(f"[{self._name}] Stop called. Closing connection")
         if self._writer:
             self._writer.close()
@@ -43,13 +43,30 @@ class CrestronXsig:
         _LOGGER.debug(f"[{self._name}] Sync-all-joins callback registered")
         self._sync_all_joins_callback = callback
 
-    def register_callback(self, callback):
+    def register_callback(self, callback, joins=None):
         """ Allow callbacks to be registered for when dict entries change """
-        self._callbacks.add(callback)
+        if joins is None:
+            self._callbacks.add(callback)
+        else:
+            for join in joins:
+                self._join_callbacks.setdefault(join, set()).add(callback)
 
     def remove_callback(self, callback):
         """ Allow callbacks to be de-registered """
         self._callbacks.discard(callback)
+        for join, callbacks in list(self._join_callbacks.items()):
+            callbacks.discard(callback)
+            if not callbacks:
+                del self._join_callbacks[join]
+
+    async def _notify(self, cbtype, value):
+        """ Notify wildcard and join-specific callbacks """
+        callbacks = set(self._callbacks)
+        join_cbs = self._join_callbacks.get(cbtype)
+        if join_cbs:
+            callbacks.update(join_cbs)
+        for callback in callbacks:
+            await callback(cbtype, value)
 
     async def handle_connection(self, reader, writer):
         """ Parse packets from Crestron XSIG symbol """
@@ -57,8 +74,7 @@ class CrestronXsig:
         peer = writer.get_extra_info("peername")
         _LOGGER.info(f"[{self._name}] Control system connection from {peer}")
         self._available = True
-        for callback in list(self._callbacks):
-            await callback("available", "True")
+        await self._notify("available", "True")
 
         _LOGGER.info(f"[{self._name}] Sending update request")
         writer.write(b"\xfd")
@@ -89,8 +105,7 @@ class CrestronXsig:
                         value = ~header[0] >> 5 & 0b1
                         self._digital[join] = True if value == 1 else False
                         _LOGGER.debug(f"[{self._name}] Got Digital: {join} = {value}")
-                        for callback in list(self._callbacks):
-                            await callback(f"d{join}", str(value))
+                        await self._notify(f"d{join}", str(value))
                     # Analog Join
                     elif (
                         data[0] & 0b11001000 == 0b11000000
@@ -104,8 +119,7 @@ class CrestronXsig:
                         )
                         self._analog[join] = value
                         _LOGGER.debug(f"[{self._name}] Got Analog: {join} = {value}")
-                        for callback in list(self._callbacks):
-                            await callback(f"a{join}", str(value))
+                        await self._notify(f"a{join}", str(value))
                     # Serial Join
                     elif (
                         data[0] & 0b11111000 == 0b11001000
@@ -117,8 +131,7 @@ class CrestronXsig:
                         string = data[2:-1].decode("utf-8")
                         self._serial[join] = string
                         _LOGGER.debug(f"[{self._name}] Got String: {join} = {string}")
-                        for callback in list(self._callbacks):
-                            await callback(f"s{join}", string)
+                        await self._notify(f"s{join}", string)
                     else:
                         _LOGGER.debug(f"[{self._name}] Unknown Packet: {data.hex()}")
         except (ConnectionResetError, asyncio.IncompleteReadError, OSError) as err:
@@ -131,8 +144,7 @@ class CrestronXsig:
             if self._writer is writer:
                 self._writer = None
                 self._available = False
-                for callback in list(self._callbacks):
-                    await callback("available", "False")
+                await self._notify("available", "False")
 
     def is_available(self):
         """Returns True if control system is connected"""

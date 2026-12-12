@@ -105,7 +105,25 @@ class CrestronThermostat(ClimateEntity):
             self._unique_id = slugify(f"{DOMAIN}_{hub_name}_climate_{self._name}")
 
     async def async_added_to_hass(self):
-        self._hub.register_callback(self.process_callback)
+        joins = {
+            f"a{self._reg_temp_join}",
+            f"a{self._cool_sp_join}",
+            f"a{self._heat_sp_join}",
+            f"d{self._mode_auto_join}",
+            f"d{self._mode_heat_join}",
+            f"d{self._mode_cool_join}",
+            f"d{self._mode_off_join}",
+            f"d{self._fan_auto_join}",
+            f"d{self._fan_on_join}",
+            f"d{self._h1_join}",
+            f"d{self._c1_join}",
+            "available",
+        }
+        if self._h2_join is not None:
+            joins.add(f"d{self._h2_join}")
+        if self._c2_join is not None:
+            joins.add(f"d{self._c2_join}")
+        self._hub.register_callback(self.process_callback, joins=joins)
 
     async def async_will_remove_from_hass(self):
         self._hub.remove_callback(self.process_callback)
