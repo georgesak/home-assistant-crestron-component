@@ -10,6 +10,8 @@ class CrestronXsig:
     def __init__(self, name="default"):
         """ Initialize CrestronXsig object """
         self._name = name
+        self._port = None
+        self._peer = None
         self._digital = {}
         self._analog = {}
         self._serial = {}
@@ -22,6 +24,7 @@ class CrestronXsig:
 
     async def listen(self, port):
         """ Start TCP XSIG server listening on configured port """
+        self._port = port
         server = await asyncio.start_server(self.handle_connection, "0.0.0.0", port)
         self._server = server
         addr = server.sockets[0].getsockname()
@@ -30,6 +33,7 @@ class CrestronXsig:
     async def stop(self):
         """ Stop TCP XSIG server """
         self._available = False
+        self._peer = None
         await self._notify("available", "False")
         _LOGGER.info(f"[{self._name}] Stop called. Closing connection")
         if self._writer:
@@ -86,6 +90,11 @@ class CrestronXsig:
                 _LOGGER.debug(f"[{self._name}] Could not configure TCP keepalive: {err}")
         peer = writer.get_extra_info("peername")
         _LOGGER.info(f"[{self._name}] Control system connection from {peer}")
+        self._peer = (
+            f"{peer[0]}:{peer[1]}"
+            if isinstance(peer, tuple) and len(peer) >= 2
+            else (str(peer) if peer else None)
+        )
         self._available = True
         await self._notify("available", "True")
 
@@ -162,7 +171,23 @@ class CrestronXsig:
             if self._writer is writer:
                 self._writer = None
                 self._available = False
+                self._peer = None
                 await self._notify("available", "False")
+
+    @property
+    def name(self):
+        """Return configured hub name."""
+        return self._name
+
+    @property
+    def port(self):
+        """Return listening TCP port."""
+        return self._port
+
+    @property
+    def peer(self):
+        """Return connected peer address string or None."""
+        return self._peer
 
     def is_available(self):
         """Returns True if control system is connected"""

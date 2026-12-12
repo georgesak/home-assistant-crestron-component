@@ -5,6 +5,7 @@ import logging
 import voluptuous as vol
 
 import homeassistant.helpers.config_validation as cv
+from homeassistant.helpers.discovery import async_load_platform
 from homeassistant.helpers.event import TrackTemplate, async_track_template_result
 from homeassistant.helpers.template import Template
 from homeassistant.helpers.script import Script
@@ -153,6 +154,15 @@ async def async_setup(hass, config):
             hass.data[DOMAIN][HUBS][hub.name] = hub.hub
             await hub.start()
             hubs.append(hub)
+            hass.async_create_task(
+                async_load_platform(
+                    hass,
+                    "binary_sensor",
+                    DOMAIN,
+                    {CONF_HUB: hub.name, "hub_status": True},
+                    config,
+                )
+            )
 
         hass.data[DOMAIN][HUB] = hass.data[DOMAIN][HUBS][default_hub]
 

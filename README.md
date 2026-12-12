@@ -63,3 +63,27 @@ Note: Make sure to set the Xsig option to 2 (propagates all data, even if the sa
 - Change the divider to 257, allowing full range (0-255 -> 0-65535)
 - Add a configurable `brightness_default` per light (defaults to `255` / 100%)
 - Add `brightness_supported` (defaults to `true`); set `brightness_supported: false` for on/off loads (such as bathroom fans or switched outlets) to expose `ColorMode.ONOFF` instead of `ColorMode.BRIGHTNESS`
+
+# Serial sensors
+Sensors support reading Crestron serial joins via `serial_join:` (in addition to analog `value_join:`):
+
+```yaml
+sensor:
+  - platform: crestron
+    name: "Alarm Text Line 1"
+    serial_join: 52
+```
+
+# Momentary buttons
+Use the `button` platform to pulse a digital join high then low without needing a helper script (`pulse_duration` defaults to `0.2` seconds):
+
+```yaml
+button:
+  - platform: crestron
+    name: "Left Garage Door"
+    press_join: 2001
+    pulse_duration: 0.5
+```
+
+# Hub connectivity diagnostic sensor
+Each configured hub automatically creates a diagnostic connectivity entity (`binary_sensor.crestron_hub_<name>`) showing whether the Crestron processor is currently connected, along with `hub`, `port`, and `peer` attributes.
