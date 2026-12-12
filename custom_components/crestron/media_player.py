@@ -1,9 +1,7 @@
 """Platform for Crestron Media Player integration."""
 
 import voluptuous as vol
-import logging
 import homeassistant.helpers.config_validation as cv
-from homeassistant.util import slugify
 
 from homeassistant.components.media_player import (
     MediaPlayerDeviceClass,
@@ -13,8 +11,6 @@ from homeassistant.components.media_player import (
 from homeassistant.const import STATE_ON, STATE_OFF, CONF_NAME
 from . import get_hub
 from .const import (
-    DOMAIN,
-    DEFAULT_HUB,
     CONF_HUB,
     CONF_MUTE_JOIN,
     CONF_VOLUME_UP_JOIN,
@@ -26,10 +22,9 @@ from .const import (
     CONF_SOURCE_NUM_JOIN,
     CONF_SOURCES,
 )
+from .entity import CrestronEntity
 
-_LOGGER = logging.getLogger(__name__)
-
-SOURCES_SCHEMA = vol.Schema (
+SOURCES_SCHEMA = vol.Schema(
     {
         cv.positive_int: cv.string,
     }
@@ -39,10 +34,10 @@ PLATFORM_SCHEMA = vol.Schema(
     {
         vol.Optional(CONF_HUB): cv.string,
         vol.Required(CONF_NAME): cv.string,
-        vol.Required(CONF_MUTE_JOIN): cv.positive_int,           
-        vol.Required(CONF_VOLUME_UP_JOIN): cv.positive_int,           
-        vol.Required(CONF_VOLUME_DOWN_JOIN): cv.positive_int,           
-        vol.Required(CONF_SOURCE_NUM_JOIN): cv.positive_int,           
+        vol.Required(CONF_MUTE_JOIN): cv.positive_int,
+        vol.Required(CONF_VOLUME_UP_JOIN): cv.positive_int,
+        vol.Required(CONF_VOLUME_DOWN_JOIN): cv.positive_int,
+        vol.Required(CONF_SOURCE_NUM_JOIN): cv.positive_int,
         vol.Required(CONF_VOLUME_JOIN): cv.positive_int,
         vol.Optional(CONF_PLAY_JOIN): cv.positive_int,
         vol.Optional(CONF_PAUSE_JOIN): cv.positive_int,
@@ -52,18 +47,17 @@ PLATFORM_SCHEMA = vol.Schema(
     extra=vol.ALLOW_EXTRA,
 )
 
+
 async def async_setup_platform(hass, config, async_add_entities, discovery_info=None):
     hub = get_hub(hass, config.get(CONF_HUB))
     if hub is None:
         return
-    entity = [CrestronRoom(hub, config)]
-    async_add_entities(entity)
+    async_add_entities([CrestronRoom(hub, config)])
 
 
-class CrestronRoom(MediaPlayerEntity):
+class CrestronRoom(CrestronEntity, MediaPlayerEntity):
     def __init__(self, hub, config):
-        self._hub = hub
-        self._name = config.get(CONF_NAME)
+        super().__init__(hub, config, "media_player")
         self._device_class = MediaPlayerDeviceClass.SPEAKER
         self._play_join = config.get(CONF_PLAY_JOIN)
         self._pause_join = config.get(CONF_PAUSE_JOIN)
@@ -88,41 +82,15 @@ class CrestronRoom(MediaPlayerEntity):
         self._volume_join = config.get(CONF_VOLUME_JOIN)
         self._source_number_join = config.get(CONF_SOURCE_NUM_JOIN)
         self._sources = config.get(CONF_SOURCES)
-        hub_name = config.get(CONF_HUB)
-        if not hub_name or hub_name == DEFAULT_HUB:
-            self._unique_id = slugify(f"{DOMAIN}_media_player_{self._name}")
-        else:
-            self._unique_id = slugify(f"{DOMAIN}_{hub_name}_media_player_{self._name}")
-
-    async def async_added_to_hass(self):
-        self._hub.register_callback(
-            self.process_callback,
-            joins={
-                f"a{self._source_number_join}",
-                f"d{self._mute_join}",
-                f"a{self._volume_join}",
-                "available",
-            },
-        )
-
-    async def async_will_remove_from_hass(self):
-        self._hub.remove_callback(self.process_callback)
-
-    async def process_callback(self, cbtype, value):
-        # _LOGGER.debug(f"process_callback: {self}")
-        self.async_write_ha_state()
 
     @property
-    def available(self):
-        return self._hub.is_available()
-
-    @property
-    def name(self):
-        return self._name
-
-    @property
-    def should_poll(self):
-        return False
+    def _subscribed_joins(self):
+        return {
+            f"a{self._source_number_join}",
+            f"d{self._mute_join}",
+            f"a{self._volume_join}",
+            "available",
+        }
 
     @property
     def device_class(self):
@@ -158,10 +126,6 @@ class CrestronRoom(MediaPlayerEntity):
     @property
     def volume_level(self):
         return self._hub.get_analog(self._volume_join) / 65535
-
-    @property
-    def unique_id(self):
-        return self._unique_id
 
     async def async_mute_volume(self, mute):
         self._hub.set_digital(self._mute_join, 1)

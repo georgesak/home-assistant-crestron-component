@@ -1,24 +1,19 @@
 """Platform for Crestron Button integration."""
 
-import logging
 import voluptuous as vol
 
 from homeassistant.components.button import ButtonDeviceClass, ButtonEntity
 from homeassistant.const import CONF_NAME, CONF_DEVICE_CLASS
 import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers.event import call_later
-from homeassistant.util import slugify
 
 from . import get_hub
 from .const import (
-    DOMAIN,
-    DEFAULT_HUB,
     CONF_HUB,
     CONF_PRESS_JOIN,
     CONF_PULSE_DURATION,
 )
-
-_LOGGER = logging.getLogger(__name__)
+from .entity import CrestronEntity, parse_enum
 
 PLATFORM_SCHEMA = vol.Schema(
     {
@@ -41,63 +36,26 @@ async def async_setup_platform(hass, config, async_add_entities, discovery_info=
     async_add_entities([CrestronButton(hub, config)])
 
 
-class CrestronButton(ButtonEntity):
+class CrestronButton(CrestronEntity, ButtonEntity):
     """Momentary button pulsing a Crestron digital join."""
 
     def __init__(self, hub, config):
-        self._hub = hub
-        self._name = config.get(CONF_NAME)
+        super().__init__(hub, config, "button")
         self._press_join = config.get(CONF_PRESS_JOIN)
         self._pulse_duration = config.get(CONF_PULSE_DURATION, 0.2)
         self._release_unsub = None
-
-        raw_device_class = config.get(CONF_DEVICE_CLASS)
-        if raw_device_class is None or raw_device_class.strip().lower() in ("", "none"):
-            self._attr_device_class = None
-        else:
-            try:
-                self._attr_device_class = ButtonDeviceClass(raw_device_class)
-            except ValueError:
-                _LOGGER.warning(
-                    "Invalid button device_class '%s' for '%s'; ignoring",
-                    raw_device_class,
-                    self._name,
-                )
-                self._attr_device_class = None
-
-        hub_name = config.get(CONF_HUB)
-        if not hub_name or hub_name == DEFAULT_HUB:
-            self._unique_id = slugify(f"{DOMAIN}_button_{self._name}")
-        else:
-            self._unique_id = slugify(f"{DOMAIN}_{hub_name}_button_{self._name}")
-
-    async def async_added_to_hass(self):
-        self._hub.register_callback(self.process_callback, joins={"available"})
+        self._attr_device_class = parse_enum(
+            ButtonDeviceClass,
+            config.get(CONF_DEVICE_CLASS),
+            "button device_class",
+            self._name,
+        )
 
     async def async_will_remove_from_hass(self):
         if self._release_unsub is not None:
             self._release_unsub()
             self._release_unsub = None
-        self._hub.remove_callback(self.process_callback)
-
-    async def process_callback(self, cbtype, value):
-        self.async_write_ha_state()
-
-    @property
-    def available(self):
-        return self._hub.is_available()
-
-    @property
-    def name(self):
-        return self._name
-
-    @property
-    def should_poll(self):
-        return False
-
-    @property
-    def unique_id(self):
-        return self._unique_id
+        await super().async_will_remove_from_hass()
 
     async def async_press(self):
         if self._release_unsub is not None:

@@ -1,7 +1,6 @@
 """Platform for Crestron Thermostat integration."""
 
 import voluptuous as vol
-import logging
 
 import homeassistant.helpers.config_validation as cv
 from homeassistant.components.climate import ClimateEntity, ClimateEntityFeature
@@ -11,13 +10,10 @@ from homeassistant.components.climate.const import (
     FAN_ON,
     FAN_AUTO,
 )
-from homeassistant.util import slugify
 from homeassistant.const import CONF_NAME
 
 from . import get_hub
 from .const import (
-    DOMAIN,
-    DEFAULT_HUB,
     CONF_HUB,
     CONF_HEAT_SP_JOIN,
     CONF_COOL_SP_JOIN,
@@ -34,8 +30,7 @@ from .const import (
     CONF_C2_JOIN,
     CONF_FA_JOIN,
 )
-
-_LOGGER = logging.getLogger(__name__)
+from .entity import CrestronEntity
 
 PLATFORM_SCHEMA = vol.Schema(
     {
@@ -59,17 +54,19 @@ PLATFORM_SCHEMA = vol.Schema(
     extra=vol.ALLOW_EXTRA,
 )
 
+
 async def async_setup_platform(hass, config, async_add_entities, discovery_info=None):
     hub = get_hub(hass, config.get(CONF_HUB))
     if hub is None:
         return
-    entity = [CrestronThermostat(hub, config, hass.config.units.temperature_unit)]
-    async_add_entities(entity)
+    async_add_entities(
+        [CrestronThermostat(hub, config, hass.config.units.temperature_unit)]
+    )
 
 
-class CrestronThermostat(ClimateEntity):
+class CrestronThermostat(CrestronEntity, ClimateEntity):
     def __init__(self, hub, config, unit):
-        self._hub = hub
+        super().__init__(hub, config, "climate")
         self._hvac_modes = [
             HVACMode.HEAT_COOL,
             HVACMode.HEAT,
@@ -80,10 +77,8 @@ class CrestronThermostat(ClimateEntity):
         self._attr_supported_features = (
             ClimateEntityFeature.FAN_MODE | ClimateEntityFeature.TARGET_TEMPERATURE_RANGE
         )
-        self._should_poll = False
         self._attr_temperature_unit = unit
 
-        self._name = config[CONF_NAME]
         self._heat_sp_join = config[CONF_HEAT_SP_JOIN]
         self._cool_sp_join = config[CONF_COOL_SP_JOIN]
         self._reg_temp_join = config[CONF_REG_TEMP_JOIN]
@@ -98,13 +93,9 @@ class CrestronThermostat(ClimateEntity):
         self._c1_join = config[CONF_C1_JOIN]
         self._c2_join = config.get(CONF_C2_JOIN)
         self._fa_join = config[CONF_FA_JOIN]
-        hub_name = config.get(CONF_HUB)
-        if not hub_name or hub_name == DEFAULT_HUB:
-            self._unique_id = slugify(f"{DOMAIN}_climate_{self._name}")
-        else:
-            self._unique_id = slugify(f"{DOMAIN}_{hub_name}_climate_{self._name}")
 
-    async def async_added_to_hass(self):
+    @property
+    def _subscribed_joins(self):
         joins = {
             f"a{self._reg_temp_join}",
             f"a{self._cool_sp_join}",
@@ -123,21 +114,7 @@ class CrestronThermostat(ClimateEntity):
             joins.add(f"d{self._h2_join}")
         if self._c2_join is not None:
             joins.add(f"d{self._c2_join}")
-        self._hub.register_callback(self.process_callback, joins=joins)
-
-    async def async_will_remove_from_hass(self):
-        self._hub.remove_callback(self.process_callback)
-
-    async def process_callback(self, cbtype, value):
-        self.async_write_ha_state()
-
-    @property
-    def available(self):
-        return self._hub.is_available()
-
-    @property
-    def name(self):
-        return self._name
+        return joins
 
     @property
     def hvac_modes(self):
@@ -150,10 +127,6 @@ class CrestronThermostat(ClimateEntity):
     @property
     def supported_features(self):
         return self._attr_supported_features
-
-    @property
-    def should_poll(self):
-        return self._should_poll
 
     @property
     def current_temperature(self):
@@ -193,10 +166,6 @@ class CrestronThermostat(ClimateEntity):
             return HVACAction.COOLING
         else:
             return HVACAction.IDLE
-
-    @property
-    def unique_id(self):
-        return self._unique_id
 
     async def async_set_hvac_mode(self, hvac_mode):
         if hvac_mode == HVACMode.HEAT_COOL:
