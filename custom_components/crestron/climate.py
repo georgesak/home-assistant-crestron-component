@@ -14,9 +14,11 @@ from homeassistant.components.climate.const import (
 from homeassistant.util import slugify
 from homeassistant.const import CONF_NAME
 
+from . import get_hub
 from .const import (
-    HUB,
     DOMAIN,
+    DEFAULT_HUB,
+    CONF_HUB,
     CONF_HEAT_SP_JOIN,
     CONF_COOL_SP_JOIN,
     CONF_REG_TEMP_JOIN,
@@ -37,6 +39,7 @@ _LOGGER = logging.getLogger(__name__)
 
 PLATFORM_SCHEMA = vol.Schema(
     {
+        vol.Optional(CONF_HUB): cv.string,
         vol.Required(CONF_NAME): cv.string,
         vol.Required(CONF_HEAT_SP_JOIN): cv.positive_int,
         vol.Required(CONF_COOL_SP_JOIN): cv.positive_int,
@@ -57,7 +60,9 @@ PLATFORM_SCHEMA = vol.Schema(
 )
 
 async def async_setup_platform(hass, config, async_add_entities, discovery_info=None):
-    hub = hass.data[DOMAIN][HUB]
+    hub = get_hub(hass, config.get(CONF_HUB))
+    if hub is None:
+        return
     entity = [CrestronThermostat(hub, config, hass.config.units.temperature_unit)]
     async_add_entities(entity)
 
@@ -93,7 +98,11 @@ class CrestronThermostat(ClimateEntity):
         self._c1_join = config[CONF_C1_JOIN]
         self._c2_join = config.get(CONF_C2_JOIN)
         self._fa_join = config[CONF_FA_JOIN]
-        self._unique_id = slugify(f"{DOMAIN}_climate_{self._name}")
+        hub_name = config.get(CONF_HUB)
+        if not hub_name or hub_name == DEFAULT_HUB:
+            self._unique_id = slugify(f"{DOMAIN}_climate_{self._name}")
+        else:
+            self._unique_id = slugify(f"{DOMAIN}_{hub_name}_climate_{self._name}")
 
     async def async_added_to_hass(self):
         self._hub.register_callback(self.process_callback)

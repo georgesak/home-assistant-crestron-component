@@ -1,9 +1,9 @@
 {
   "domain": "crestron",
-  "name": "Crestron XSIG Integraton",
+  "name": "Crestron XSIG Integration",
   "documentation": "https://github.com/georgesak/home-assistant-crestron-component/blob/master/README.md",
   "dependencies": [],
   "codeowners": ["@georgesak"],
   "requirements": [],
-  "version": "0.3"
+  "version": "0.4"
 }

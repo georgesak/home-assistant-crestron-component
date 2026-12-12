@@ -10,9 +10,11 @@ from homeassistant.components.media_player import (
     MediaPlayerEntityFeature,
 )
 from homeassistant.const import STATE_ON, STATE_OFF, CONF_NAME
+from . import get_hub
 from .const import (
-    HUB,
     DOMAIN,
+    DEFAULT_HUB,
+    CONF_HUB,
     CONF_MUTE_JOIN,
     CONF_VOLUME_UP_JOIN,
     CONF_VOLUME_DOWN_JOIN,
@@ -31,6 +33,7 @@ SOURCES_SCHEMA = vol.Schema (
 
 PLATFORM_SCHEMA = vol.Schema(
     {
+        vol.Optional(CONF_HUB): cv.string,
         vol.Required(CONF_NAME): cv.string,
         vol.Required(CONF_MUTE_JOIN): cv.positive_int,           
         vol.Required(CONF_VOLUME_UP_JOIN): cv.positive_int,           
@@ -43,7 +46,9 @@ PLATFORM_SCHEMA = vol.Schema(
 )
 
 async def async_setup_platform(hass, config, async_add_entities, discovery_info=None):
-    hub = hass.data[DOMAIN][HUB]
+    hub = get_hub(hass, config.get(CONF_HUB))
+    if hub is None:
+        return
     entity = [CrestronRoom(hub, config)]
     async_add_entities(entity)
 
@@ -70,7 +75,11 @@ class CrestronRoom(MediaPlayerEntity):
         self._volume_join = config.get(CONF_VOLUME_JOIN)
         self._source_number_join = config.get(CONF_SOURCE_NUM_JOIN)
         self._sources = config.get(CONF_SOURCES)
-        self._unique_id = slugify(f"{DOMAIN}_media_player_{self._name}")
+        hub_name = config.get(CONF_HUB)
+        if not hub_name or hub_name == DEFAULT_HUB:
+            self._unique_id = slugify(f"{DOMAIN}_media_player_{self._name}")
+        else:
+            self._unique_id = slugify(f"{DOMAIN}_{hub_name}_media_player_{self._name}")
 
     async def async_added_to_hass(self):
         self._hub.register_callback(self.process_callback)
@@ -79,6 +88,7 @@ class CrestronRoom(MediaPlayerEntity):
         self._hub.remove_callback(self.process_callback)
 
     async def process_callback(self, cbtype, value):
+        # _LOGGER.debug(f"process_callback: {self}")
         self.async_write_ha_state()
 
     @property
@@ -111,7 +121,7 @@ class CrestronRoom(MediaPlayerEntity):
         if source_num == 0:
             return None
         else:
-            return self._sources[source_num]
+            return self._sources.get(source_num, f"Source {source_num}")
 
     @property
     def state(self):
@@ -157,3 +167,12 @@ class CrestronRoom(MediaPlayerEntity):
 
     async def async_turn_on(self):
         self._hub.set_analog(self._source_number_join, 1)
+
+    async def async_media_play(self):
+        _LOGGER.info("Play")
+
+    async def async_media_pause(self):
+        _LOGGER.info("Pause")
+
+    async def async_media_stop(self):
+        _LOGGER.info("Stop")

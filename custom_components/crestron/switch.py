@@ -7,12 +7,14 @@ import homeassistant.helpers.config_validation as cv
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.util import slugify
 from homeassistant.const import STATE_ON, STATE_OFF, CONF_NAME, CONF_DEVICE_CLASS
-from .const import HUB, DOMAIN, CONF_SWITCH_JOIN
+from . import get_hub
+from .const import DOMAIN, DEFAULT_HUB, CONF_HUB, CONF_SWITCH_JOIN
 
 _LOGGER = logging.getLogger(__name__)
 
 PLATFORM_SCHEMA = vol.Schema(
     {
+        vol.Optional(CONF_HUB): cv.string,
         vol.Required(CONF_NAME): cv.string,
         vol.Optional(CONF_DEVICE_CLASS): cv.string,
         vol.Required(CONF_SWITCH_JOIN): cv.positive_int,           
@@ -21,7 +23,9 @@ PLATFORM_SCHEMA = vol.Schema(
 )
 
 async def async_setup_platform(hass, config, async_add_entities, discovery_info=None):
-    hub = hass.data[DOMAIN][HUB]
+    hub = get_hub(hass, config.get(CONF_HUB))
+    if hub is None:
+        return
     entity = [CrestronSwitch(hub, config)]
     async_add_entities(entity)
 
@@ -32,7 +36,11 @@ class CrestronSwitch(SwitchEntity):
         self._name = config.get(CONF_NAME)
         self._switch_join = config.get(CONF_SWITCH_JOIN)
         self._device_class = config.get(CONF_DEVICE_CLASS, "switch")
-        self._unique_id = slugify(f"{DOMAIN}_switch_{self._name}")
+        hub_name = config.get(CONF_HUB)
+        if not hub_name or hub_name == DEFAULT_HUB:
+            self._unique_id = slugify(f"{DOMAIN}_switch_{self._name}")
+        else:
+            self._unique_id = slugify(f"{DOMAIN}_{hub_name}_switch_{self._name}")
 
     async def async_added_to_hass(self):
         self._hub.register_callback(self.process_callback)

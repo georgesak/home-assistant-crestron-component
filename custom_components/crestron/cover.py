@@ -13,9 +13,11 @@ from homeassistant.components.cover import (
     CoverEntityFeature,
 )
 from homeassistant.const import CONF_NAME, CONF_TYPE
+from . import get_hub
 from .const import (
-    HUB,
     DOMAIN,
+    DEFAULT_HUB,
+    CONF_HUB,
     CONF_IS_OPENING_JOIN,
     CONF_IS_CLOSING_JOIN,
     CONF_IS_CLOSED_JOIN,
@@ -27,9 +29,10 @@ _LOGGER = logging.getLogger(__name__)
 
 PLATFORM_SCHEMA = vol.Schema(
     {
+        vol.Optional(CONF_HUB): cv.string,
         vol.Required(CONF_NAME): cv.string,
         vol.Required(CONF_TYPE): cv.string,
-        vol.Required(CONF_POS_JOIN): cv.positive_int,
+        vol.Required(CONF_POS_JOIN): cv.positive_int,           
         vol.Required(CONF_IS_OPENING_JOIN): cv.positive_int,
         vol.Required(CONF_IS_CLOSING_JOIN): cv.positive_int,
         vol.Required(CONF_IS_CLOSED_JOIN): cv.positive_int,
@@ -39,7 +42,9 @@ PLATFORM_SCHEMA = vol.Schema(
 )
 
 async def async_setup_platform(hass, config, async_add_entities, discovery_info=None):
-    hub = hass.data[DOMAIN][HUB]
+    hub = get_hub(hass, config.get(CONF_HUB))
+    if hub is None:
+        return
     entity = [CrestronShade(hub, config)]
     async_add_entities(entity)
 
@@ -59,8 +64,11 @@ class CrestronShade(CoverEntity):
         self._is_closed_join = config.get(CONF_IS_CLOSED_JOIN)
         self._stop_join = config.get(CONF_STOP_JOIN)
         self._pos_join = config.get(CONF_POS_JOIN)
-
-        self._unique_id = slugify(f"{DOMAIN}_cover_{self._name}")
+        hub_name = config.get(CONF_HUB)
+        if not hub_name or hub_name == DEFAULT_HUB:
+            self._unique_id = slugify(f"{DOMAIN}_cover_{self._name}")
+        else:
+            self._unique_id = slugify(f"{DOMAIN}_{hub_name}_cover_{self._name}")
 
     async def async_added_to_hass(self):
         self._hub.register_callback(self.process_callback)

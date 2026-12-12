@@ -1,29 +1,54 @@
-# Note
-
-~~Some entities are now broken since 2025.01. I will fix them soon.~~
-
-~~Until then, only fix is to downgrade.~~
-
-2025.1.1 reverts those changes so things are back to working, but might break again in 2025.3. I'm still planning on landing fixes ssoon.
-
 # Credit
 
 Fork based on the great work by npope@, all credit to the original author. Please refer to the original README for more details on how to use this.
 
-I updated the version to 0.3 to ensure continuity with the original project (which seems abandoned).
+I updated the version to 0.4 to ensure continuity with the original project (which seems abandoned).
 
 Below are the changes I added:
 
-# Manually setting joins
-Added crestron.set_(digital/analog/serial) to allow manually setting the value of a join from automation.
+# Multiple Crestron hubs (connections)
+Version `0.4` natively supports connecting to multiple Crestron processors/programs (e.g., your main AV program and a D3 lighting program) from a single `crestron` component—no need to duplicate the folder anymore.
 
-For example, you can set this on a button to trigger a change of analog join 52 to value 2 when the button is pressed:
+Configure a list of hubs under `crestron:` with unique `name` and `port` values (single-hub mapping syntax without a list still works for backwards compatibility, and split Home Assistant packages work seamlessly as long as each package file uses list syntax):
+
+```yaml
+crestron:
+  - name: default # optional; defaults to "default"
+    port: 16384
+    to_joins:
+      ...
+    from_joins:
+      ...
+  - name: d3
+    port: 16385
+    to_joins:
+      ...
+```
+
+Entities and services accept an optional `hub:` option. Omitting `hub:` targets the `"default"` hub (or the first configured hub if `"default"` is not defined), so existing single-hub configs require no entity changes:
+
+```yaml
+light:
+  - platform: crestron
+    hub: d3
+    name: "Master Georges"
+    brightness_join: 201
+    brightness_default: 25
+```
+
+> **Migrating from a duplicated component folder (e.g. `crestron_d3`):** Update your YAML from `crestron_d3:` / `platform: crestron_d3` to `crestron:` (list item `name: d3`) / `platform: crestron` + `hub: d3`, remove the old duplicated folder, and remove the orphaned `crestron_d3` entries from Home Assistant's entity registry (either via the UI or from `.storage/core.entity_registry` while Core is stopped) so your migrated entities keep their original entity IDs instead of getting `_2` suffixes.
+
+# Manually setting joins
+Added `crestron.set_digital`, `crestron.set_analog`, and `crestron.set_serial` to allow manually setting the value of a join from an automation or dashboard action.
+
+For example, you can set this on a button to trigger a change of analog join 51 to value 2 when the button is pressed (pass `hub: d3` to target a non-default hub, or omit `hub:` to target the default hub):
 
 ```yaml
   tap_action:
-      action: call-service
-      service: crestron.set_analog
+      action: perform-action
+      perform_action: crestron.set_analog
       data:
+        hub: default # optional
         join: 51
         value_join: 2
 ```
@@ -36,17 +61,5 @@ Note: Make sure to set the Xsig option to 2 (propagates all data, even if the sa
 
 # Improvements to lights
 - Change the divider to 257, allowing full range (0-255 -> 0-65535)
-- Add an default brightness per light (otherwise default to 50%)
-
-# How to run more than one instance
-I run 2 copies, one for my main program and the other one for my lighting program (D3). Here's how I do it:
-1. Make a copy of the folder (name it something else, I used crestron_d3)
-2. Edit manifest.json to change the domain to match the folder name
-3. Edit const.py to change the domain to match the folder name
-4. Add it to configuration.yaml and make sure you use a different port, ex:
-```yaml
-crestron_d3:
-  port: 16385
-```
-
-Note: You can symlink all files except the 2 that need modifications (manifest.json & const.py).
+- Add a configurable `brightness_default` per light (defaults to `255` / 100%)
+- Add `brightness_supported` (defaults to `true`); set `brightness_supported: false` for on/off loads (such as bathroom fans or switched outlets) to expose `ColorMode.ONOFF` instead of `ColorMode.BRIGHTNESS`

@@ -8,12 +8,14 @@ from homeassistant.const import STATE_ON, STATE_OFF, CONF_NAME, CONF_DEVICE_CLAS
 import homeassistant.helpers.config_validation as cv
 from homeassistant.util import slugify
 
-from .const import HUB, DOMAIN, CONF_JOIN, CONF_IS_ON_JOIN
+from . import get_hub
+from .const import DOMAIN, DEFAULT_HUB, CONF_HUB, CONF_IS_ON_JOIN
 
 _LOGGER = logging.getLogger(__name__)
 
 PLATFORM_SCHEMA = vol.Schema(
     {
+        vol.Optional(CONF_HUB): cv.string,
         vol.Required(CONF_NAME): cv.string,
         vol.Required(CONF_IS_ON_JOIN): cv.positive_int,           
         vol.Required(CONF_DEVICE_CLASS): cv.string,
@@ -22,7 +24,9 @@ PLATFORM_SCHEMA = vol.Schema(
 )
 
 async def async_setup_platform(hass, config, async_add_entities, discovery_info=None):
-    hub = hass.data[DOMAIN][HUB]
+    hub = get_hub(hass, config.get(CONF_HUB))
+    if hub is None:
+        return
     entity = [CrestronBinarySensor(hub, config)]
     async_add_entities(entity)
 
@@ -33,7 +37,11 @@ class CrestronBinarySensor(Entity):
         self._name = config.get(CONF_NAME)
         self._join = config.get(CONF_IS_ON_JOIN)
         self._device_class = config.get(CONF_DEVICE_CLASS)
-        self._unique_id = slugify(f"{DOMAIN}_binary_sensor_{self._name}")
+        hub_name = config.get(CONF_HUB)
+        if not hub_name or hub_name == DEFAULT_HUB:
+            self._unique_id = slugify(f"{DOMAIN}_binary_sensor_{self._name}")
+        else:
+            self._unique_id = slugify(f"{DOMAIN}_{hub_name}_binary_sensor_{self._name}")
 
     async def async_added_to_hass(self):
         self._hub.register_callback(self.process_callback)
@@ -55,6 +63,10 @@ class CrestronBinarySensor(Entity):
     @property
     def device_class(self):
         return self._device_class
+
+    @property
+    def should_poll(self):
+        return False
 
     @property
     def is_on(self):
