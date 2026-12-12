@@ -6,6 +6,7 @@ import homeassistant.helpers.config_validation as cv
 from homeassistant.util import slugify
 
 from homeassistant.components.media_player import (
+    MediaPlayerDeviceClass,
     MediaPlayerEntity,
     MediaPlayerEntityFeature,
 )
@@ -19,6 +20,9 @@ from .const import (
     CONF_VOLUME_UP_JOIN,
     CONF_VOLUME_DOWN_JOIN,
     CONF_VOLUME_JOIN,
+    CONF_PLAY_JOIN,
+    CONF_PAUSE_JOIN,
+    CONF_STOP_JOIN,
     CONF_SOURCE_NUM_JOIN,
     CONF_SOURCES,
 )
@@ -40,6 +44,9 @@ PLATFORM_SCHEMA = vol.Schema(
         vol.Required(CONF_VOLUME_DOWN_JOIN): cv.positive_int,           
         vol.Required(CONF_SOURCE_NUM_JOIN): cv.positive_int,           
         vol.Required(CONF_VOLUME_JOIN): cv.positive_int,
+        vol.Optional(CONF_PLAY_JOIN): cv.positive_int,
+        vol.Optional(CONF_PAUSE_JOIN): cv.positive_int,
+        vol.Optional(CONF_STOP_JOIN): cv.positive_int,
         vol.Required(CONF_SOURCES): SOURCES_SCHEMA,
     },
     extra=vol.ALLOW_EXTRA,
@@ -57,18 +64,24 @@ class CrestronRoom(MediaPlayerEntity):
     def __init__(self, hub, config):
         self._hub = hub
         self._name = config.get(CONF_NAME)
-        self._device_class = "speaker"
+        self._device_class = MediaPlayerDeviceClass.SPEAKER
+        self._play_join = config.get(CONF_PLAY_JOIN)
+        self._pause_join = config.get(CONF_PAUSE_JOIN)
+        self._stop_join = config.get(CONF_STOP_JOIN)
         self._supported_features = (
-            MediaPlayerEntityFeature.PAUSE
-            | MediaPlayerEntityFeature.PLAY
-            | MediaPlayerEntityFeature.STOP
-            | MediaPlayerEntityFeature.SELECT_SOURCE
+            MediaPlayerEntityFeature.SELECT_SOURCE
             | MediaPlayerEntityFeature.VOLUME_MUTE
             | MediaPlayerEntityFeature.VOLUME_SET
             | MediaPlayerEntityFeature.TURN_OFF
             | MediaPlayerEntityFeature.TURN_ON
             | MediaPlayerEntityFeature.VOLUME_STEP
         )
+        if self._play_join is not None:
+            self._supported_features |= MediaPlayerEntityFeature.PLAY
+        if self._pause_join is not None:
+            self._supported_features |= MediaPlayerEntityFeature.PAUSE
+        if self._stop_join is not None:
+            self._supported_features |= MediaPlayerEntityFeature.STOP
         self._mute_join = config.get(CONF_MUTE_JOIN)
         self._volume_up_join = config.get(CONF_VOLUME_UP_JOIN)
         self._volume_down_join = config.get(CONF_VOLUME_DOWN_JOIN)
@@ -169,10 +182,16 @@ class CrestronRoom(MediaPlayerEntity):
         self._hub.set_analog(self._source_number_join, 1)
 
     async def async_media_play(self):
-        _LOGGER.info("Play")
+        if self._play_join is not None:
+            self._hub.set_digital(self._play_join, 1)
+            self._hub.set_digital(self._play_join, 0)
 
     async def async_media_pause(self):
-        _LOGGER.info("Pause")
+        if self._pause_join is not None:
+            self._hub.set_digital(self._pause_join, 1)
+            self._hub.set_digital(self._pause_join, 0)
 
     async def async_media_stop(self):
-        _LOGGER.info("Stop")
+        if self._stop_join is not None:
+            self._hub.set_digital(self._stop_join, 1)
+            self._hub.set_digital(self._stop_join, 0)

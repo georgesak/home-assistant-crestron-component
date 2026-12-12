@@ -81,7 +81,7 @@ class CrestronThermostat(ClimateEntity):
             ClimateEntityFeature.FAN_MODE | ClimateEntityFeature.TARGET_TEMPERATURE_RANGE
         )
         self._should_poll = False
-        self._temperature_unit = unit
+        self._attr_temperature_unit = unit
 
         self._name = config[CONF_NAME]
         self._heat_sp_join = config[CONF_HEAT_SP_JOIN]
@@ -136,10 +136,6 @@ class CrestronThermostat(ClimateEntity):
     @property
     def should_poll(self):
         return self._should_poll
-
-    @property
-    def temperature_unit(self):
-        return self._temperature_unit
 
     @property
     def current_temperature(self):
@@ -215,5 +211,9 @@ class CrestronThermostat(ClimateEntity):
             self._hub.set_digital(self._fan_on_join, True)
 
     async def async_set_temperature(self, **kwargs):
-        self._hub.set_analog(self._heat_sp_join, int(kwargs["target_temp_low"]) * 10)
-        self._hub.set_analog(self._cool_sp_join, int(kwargs["target_temp_high"]) * 10)
+        target_temp_low = kwargs.get("target_temp_low")
+        target_temp_high = kwargs.get("target_temp_high")
+        if target_temp_low is not None:
+            self._hub.set_analog(self._heat_sp_join, int(target_temp_low) * 10)
+        if target_temp_high is not None:
+            self._hub.set_analog(self._cool_sp_join, int(target_temp_high) * 10)

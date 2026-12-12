@@ -9,6 +9,7 @@ from homeassistant.helpers.event import TrackTemplate, async_track_template_resu
 from homeassistant.helpers.template import Template
 from homeassistant.helpers.script import Script
 from homeassistant.core import callback, Context
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.const import (
     EVENT_HOMEASSISTANT_STOP,
     CONF_NAME,
@@ -164,7 +165,9 @@ async def async_setup(hass, config):
         async def async_set_digital(call):
             hub = get_hub(hass, call.data.get(CONF_HUB))
             if hub is None:
-                return
+                raise HomeAssistantError(
+                    f"Unknown Crestron hub: {call.data.get(CONF_HUB)}"
+                )
             _LOGGER.debug(
                 f"async_service_callback setting digital join {call.data[CONF_JOIN]} to {call.data[CONF_VALUE_JOIN]}"
             )
@@ -180,7 +183,9 @@ async def async_setup(hass, config):
         async def async_set_analog(call):
             hub = get_hub(hass, call.data.get(CONF_HUB))
             if hub is None:
-                return
+                raise HomeAssistantError(
+                    f"Unknown Crestron hub: {call.data.get(CONF_HUB)}"
+                )
             _LOGGER.debug(
                 f"async_service_callback setting analog join {call.data[CONF_JOIN]} to {call.data[CONF_VALUE_JOIN]}"
             )
@@ -196,7 +201,9 @@ async def async_setup(hass, config):
         async def async_set_serial(call):
             hub = get_hub(hass, call.data.get(CONF_HUB))
             if hub is None:
-                return
+                raise HomeAssistantError(
+                    f"Unknown Crestron hub: {call.data.get(CONF_HUB)}"
+                )
             _LOGGER.debug(
                 f"async_service_callback setting serial join {call.data[CONF_JOIN]} to {call.data[CONF_VALUE_JOIN]}"
             )

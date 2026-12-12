@@ -3,8 +3,11 @@
 import voluptuous as vol
 import logging
 
-from homeassistant.helpers.entity import Entity
-from homeassistant.const import STATE_ON, STATE_OFF, CONF_NAME, CONF_DEVICE_CLASS
+from homeassistant.components.binary_sensor import (
+    BinarySensorDeviceClass,
+    BinarySensorEntity,
+)
+from homeassistant.const import CONF_NAME, CONF_DEVICE_CLASS
 import homeassistant.helpers.config_validation as cv
 from homeassistant.util import slugify
 
@@ -17,11 +20,12 @@ PLATFORM_SCHEMA = vol.Schema(
     {
         vol.Optional(CONF_HUB): cv.string,
         vol.Required(CONF_NAME): cv.string,
-        vol.Required(CONF_IS_ON_JOIN): cv.positive_int,           
-        vol.Required(CONF_DEVICE_CLASS): cv.string,
+        vol.Required(CONF_IS_ON_JOIN): cv.positive_int,
+        vol.Optional(CONF_DEVICE_CLASS): cv.string,
     },
     extra=vol.ALLOW_EXTRA,
 )
+
 
 async def async_setup_platform(hass, config, async_add_entities, discovery_info=None):
     hub = get_hub(hass, config.get(CONF_HUB))
@@ -31,12 +35,24 @@ async def async_setup_platform(hass, config, async_add_entities, discovery_info=
     async_add_entities(entity)
 
 
-class CrestronBinarySensor(Entity):
+class CrestronBinarySensor(BinarySensorEntity):
     def __init__(self, hub, config):
         self._hub = hub
         self._name = config.get(CONF_NAME)
         self._join = config.get(CONF_IS_ON_JOIN)
-        self._device_class = config.get(CONF_DEVICE_CLASS)
+        raw_device_class = config.get(CONF_DEVICE_CLASS)
+        if raw_device_class is None or raw_device_class.strip().lower() in ("", "none"):
+            self._attr_device_class = None
+        else:
+            try:
+                self._attr_device_class = BinarySensorDeviceClass(raw_device_class)
+            except ValueError:
+                _LOGGER.warning(
+                    "Invalid binary_sensor device_class '%s' for '%s'; ignoring",
+                    raw_device_class,
+                    self._name,
+                )
+                self._attr_device_class = None
         hub_name = config.get(CONF_HUB)
         if not hub_name or hub_name == DEFAULT_HUB:
             self._unique_id = slugify(f"{DOMAIN}_binary_sensor_{self._name}")
@@ -61,23 +77,12 @@ class CrestronBinarySensor(Entity):
         return self._name
 
     @property
-    def device_class(self):
-        return self._device_class
-
-    @property
     def should_poll(self):
         return False
 
     @property
     def is_on(self):
         return self._hub.get_digital(self._join)
-
-    @property
-    def state(self):
-        if self._hub.get_digital(self._join):
-            return STATE_ON
-        else:
-            return STATE_OFF
 
     @property
     def unique_id(self):

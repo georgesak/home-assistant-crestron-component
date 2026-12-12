@@ -1,0 +1,80 @@
+set_digital:
+  name: Set digital join
+  description: Send a digital join value (true/false) to a Crestron XSIG hub.
+  fields:
+    hub:
+      name: Hub
+      description: Name of the Crestron hub to target (defaults to the default hub if omitted).
+      required: false
+      selector:
+        text: {}
+    join:
+      name: Join
+      description: Digital join number (1-4096).
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 4096
+          mode: box
+    value_join:
+      name: Value
+      description: Boolean value to set on the digital join.
+      required: true
+      selector:
+        boolean: {}
+
+set_analog:
+  name: Set analog join
+  description: Send an analog join value (0-65535) to a Crestron XSIG hub.
+  fields:
+    hub:
+      name: Hub
+      description: Name of the Crestron hub to target (defaults to the default hub if omitted).
+      required: false
+      selector:
+        text: {}
+    join:
+      name: Join
+      description: Analog join number (1-1024).
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 1024
+          mode: box
+    value_join:
+      name: Value
+      description: Integer value to set on the analog join (0-65535).
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 65535
+          mode: box
+
+set_serial:
+  name: Set serial join
+  description: Send a serial string value to a Crestron XSIG hub.
+  fields:
+    hub:
+      name: Hub
+      description: Name of the Crestron hub to target (defaults to the default hub if omitted).
+      required: false
+      selector:
+        text: {}
+    join:
+      name: Join
+      description: Serial join number (1-1024).
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 1024
+          mode: box
+    value_join:
+      name: Value
+      description: String value to send to the serial join.
+      required: true
+      selector:
+        text: {}
