@@ -9,7 +9,7 @@ from homeassistant.helpers.event import TrackTemplate, async_track_template_resu
 from homeassistant.helpers.template import Template
 from homeassistant.helpers.script import Script
 from homeassistant.core import callback, Context
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, TemplateError
 from homeassistant.const import (
     EVENT_HOMEASSISTANT_STOP,
     CONF_NAME,
@@ -295,19 +295,67 @@ class CrestronHub:
                         f"[{self.name}] join_change_callback calling service {join[CONF_SERVICE]} with data = {data} from join {cbtype} = {value}"
                     )
                     domain, service = join[CONF_SERVICE].split(".")
-                    await self.hass.services.async_call(domain, service, data)
+                    self.hass.async_create_task(
+                        self.hass.services.async_call(domain, service, data)
+                    )
                 elif CONF_SCRIPT in join:
                     sequence = join[CONF_SCRIPT]
                     script = Script(
                         self.hass, sequence, "Crestron Join Change", DOMAIN
                     )
-                    await script.async_run({"value": value}, self.context)
+                    self.hass.async_create_task(
+                        script.async_run({"value": value}, self.context)
+                    )
                     _LOGGER.debug(
                         f"[{self.name}] join_change_callback calling script {join[CONF_SCRIPT]} from join {cbtype} = {value}"
                     )
         _LOGGER.debug(
             f"[{self.name}] join_change_callback end for join {cbtype} = {value}"
         )
+
+    def _send_join_value(self, join, value, source):
+        """Convert and forward a template value to the configured XSIG join."""
+        if value is None or value == "None":
+            return
+        if isinstance(value, TemplateError):
+            _LOGGER.warning(
+                f"[{self.name}] {source} skipping join {join} due to template error: {value}"
+            )
+            return
+        _LOGGER.debug(
+            f"[{self.name}] processing {source} for join {join} with result {value}"
+        )
+        # Digital Join
+        if join[:1] == "d":
+            parsed = None
+            if value == STATE_ON or value == "True" or value is True:
+                parsed = True
+            elif value == STATE_OFF or value == "False" or value is False:
+                parsed = False
+            if parsed is not None:
+                _LOGGER.debug(
+                    f"[{self.name}] {source} setting digital join {int(join[1:])} to {parsed}"
+                )
+                self.hub.set_digital(int(join[1:]), parsed)
+        # Analog Join
+        elif join[:1] == "a":
+            try:
+                analog_val = int(float(value))
+            except (ValueError, TypeError):
+                _LOGGER.warning(
+                    f"[{self.name}] {source} ignoring non-numeric analog value {value!r} for join {join}"
+                )
+                return
+            _LOGGER.debug(
+                f"[{self.name}] {source} setting analog join {int(join[1:])} to {analog_val}"
+            )
+            self.hub.set_analog(int(join[1:]), analog_val)
+        # Serial Join
+        elif join[:1] == "s":
+            _LOGGER.debug(
+                f"[{self.name}] {source} setting serial join {int(join[1:])} to {str(value)}"
+            )
+            self.hub.set_serial(int(join[1:]), str(value))
 
     @callback
     def template_change_callback(self, event, updates):
@@ -317,59 +365,17 @@ class CrestronHub:
         for track_template_result in updates:
             update_result = track_template_result.result
             update_template = track_template_result.template
-            if update_result != "None":
-                for join in self._template_to_joins.get(update_template, ()):
-                    _LOGGER.debug(
-                        f"[{self.name}] processing template_change_callback for join {join} with result {update_result}"
-                    )
-                    # Digital Join
-                    if join[:1] == "d":
-                        value = None
-                        if update_result == STATE_ON or update_result == "True" or update_result is True:
-                            value = True
-                        elif update_result == STATE_OFF or update_result == "False" or update_result is False:
-                            value = False
-                        if value is not None:
-                            _LOGGER.debug(
-                                f"[{self.name}] template_change_callback setting digital join {int(join[1:])} to {value}"
-                            )
-                            self.hub.set_digital(int(join[1:]), value)
-                    # Analog Join
-                    if join[:1] == "a":
-                        _LOGGER.debug(
-                            f"[{self.name}] template_change_callback setting analog join {int(join[1:])} to {int(update_result)}"
-                        )
-                        self.hub.set_analog(int(join[1:]), int(update_result))
-                    # Serial Join
-                    if join[:1] == "s":
-                        _LOGGER.debug(
-                            f"[{self.name}] template_change_callback setting serial join {int(join[1:])} to {str(update_result)}"
-                        )
-                        self.hub.set_serial(int(join[1:]), str(update_result))
+            for join in self._template_to_joins.get(update_template, ()):
+                self._send_join_value(join, update_result, "template_change_callback")
 
     async def sync_joins_to_hub(self):
         _LOGGER.debug(f"[{self.name}] Syncing joins to control system")
         for join, template in self.to_hub.items():
-            result = template.async_render()
-            # Digital Join
-            if join[:1] == "d":
-                value = None
-                if result == STATE_ON or result == "True" or result is True:
-                    value = True
-                elif result == STATE_OFF or result == "False" or result is False:
-                    value = False
-                if value is not None:
-                    _LOGGER.debug(
-                        f"[{self.name}] sync_joins_to_hub setting digital join {int(join[1:])} to {value}"
-                    )
-                    self.hub.set_digital(int(join[1:]), value)
-            # Analog Join
-            if join[:1] == "a":
-                if result != "None" and result is not None:
-                    _LOGGER.debug(f"[{self.name}] sync_joins_to_hub setting analog join {int(join[1:])} to {int(result)}")
-                    self.hub.set_analog(int(join[1:]), int(result))
-            # Serial Join
-            if join[:1] == "s":
-                if result != "None" and result is not None:
-                    _LOGGER.debug(f"[{self.name}] sync_joins_to_hub setting serial join {int(join[1:])} to {str(result)}")
-                    self.hub.set_serial(int(join[1:]), str(result))
+            try:
+                result = template.async_render()
+            except TemplateError as err:
+                _LOGGER.warning(
+                    f"[{self.name}] sync_joins_to_hub template error for join {join}: {err}"
+                )
+                continue
+            self._send_join_value(join, result, "sync_joins_to_hub")

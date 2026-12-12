@@ -1,6 +1,5 @@
 """Platform for Crestron Shades integration."""
 
-import asyncio
 import logging
 import voluptuous as vol
 import homeassistant.helpers.config_validation as cv
@@ -31,7 +30,7 @@ PLATFORM_SCHEMA = vol.Schema(
     {
         vol.Optional(CONF_HUB): cv.string,
         vol.Required(CONF_NAME): cv.string,
-        vol.Required(CONF_TYPE): cv.string,
+        vol.Optional(CONF_TYPE, default="shade"): cv.string,
         vol.Required(CONF_POS_JOIN): cv.positive_int,           
         vol.Required(CONF_IS_OPENING_JOIN): cv.positive_int,
         vol.Required(CONF_IS_CLOSING_JOIN): cv.positive_int,
@@ -51,14 +50,24 @@ async def async_setup_platform(hass, config, async_add_entities, discovery_info=
 class CrestronShade(CoverEntity):
     def __init__(self, hub, config):
         self._hub = hub
-        if config.get(CONF_TYPE) == "shade":
-            self._device_class = CoverDeviceClass.SHADE
-            self._supported_features = (
-            CoverEntityFeature.OPEN | CoverEntityFeature.CLOSE | CoverEntityFeature.SET_POSITION | CoverEntityFeature.STOP
-            )
-        self._should_poll = False
-
         self._name = config.get(CONF_NAME)
+        raw_type = config.get(CONF_TYPE, "shade")
+        try:
+            self._device_class = CoverDeviceClass(raw_type)
+        except ValueError:
+            _LOGGER.warning(
+                "Invalid cover type '%s' for '%s'; defaulting to shade",
+                raw_type,
+                self._name,
+            )
+            self._device_class = CoverDeviceClass.SHADE
+        self._supported_features = (
+            CoverEntityFeature.OPEN
+            | CoverEntityFeature.CLOSE
+            | CoverEntityFeature.SET_POSITION
+            | CoverEntityFeature.STOP
+        )
+        self._should_poll = False
         self._is_opening_join = config.get(CONF_IS_OPENING_JOIN)
         self._is_closing_join = config.get(CONF_IS_CLOSING_JOIN)
         self._is_closed_join = config.get(CONF_IS_CLOSED_JOIN)
@@ -129,7 +138,8 @@ class CrestronShade(CoverEntity):
         return self._unique_id
 
     async def async_set_cover_position(self, **kwargs):
-        self._hub.set_analog(self._pos_join, int(kwargs["position"]) * 655)
+        pos = max(0, min(65535, round(kwargs["position"] * 655.35)))
+        self._hub.set_analog(self._pos_join, pos)
 
     async def async_open_cover(self, **kwargs):
         self._hub.set_analog(self._pos_join, 0xFFFF)
@@ -139,4 +149,4 @@ class CrestronShade(CoverEntity):
 
     async def async_stop_cover(self, **kwargs):
         self._hub.set_digital(self._stop_join, 1)
-        call_later(self.hass, 0.2, self._hub.set_digital(self._stop_join, 0))
+        call_later(self.hass, 0.2, lambda _: self._hub.set_digital(self._stop_join, 0))

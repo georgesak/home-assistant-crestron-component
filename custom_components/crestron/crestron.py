@@ -1,6 +1,7 @@
 import asyncio
-import struct
 import logging
+import socket
+import struct
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -71,6 +72,18 @@ class CrestronXsig:
     async def handle_connection(self, reader, writer):
         """ Parse packets from Crestron XSIG symbol """
         self._writer = writer
+        sock = writer.get_extra_info("socket")
+        if sock is not None:
+            try:
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+                if hasattr(socket, "TCP_KEEPIDLE"):
+                    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 60)
+                if hasattr(socket, "TCP_KEEPINTVL"):
+                    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 10)
+                if hasattr(socket, "TCP_KEEPCNT"):
+                    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 3)
+            except OSError as err:
+                _LOGGER.debug(f"[{self._name}] Could not configure TCP keepalive: {err}")
         peer = writer.get_extra_info("peername")
         _LOGGER.info(f"[{self._name}] Control system connection from {peer}")
         self._available = True
@@ -94,7 +107,7 @@ class CrestronXsig:
                         _LOGGER.debug(f"[{self._name}] Calling sync-all-joins callback")
                         await self._sync_all_joins_callback()
                 else:
-                    data += await reader.read(1)
+                    data += await reader.readexactly(1)
                     # Digital Join
                     if (
                         data[0] & 0b11000000 == 0b10000000
@@ -111,7 +124,7 @@ class CrestronXsig:
                         data[0] & 0b11001000 == 0b11000000
                         and data[1] & 0b10000000 == 0b00000000
                     ):
-                        data += await reader.read(2)
+                        data += await reader.readexactly(2)
                         header = struct.unpack("BBBB", data)
                         join = ((header[0] & 0b00000111) << 7 | header[1]) + 1
                         value = (
@@ -128,13 +141,18 @@ class CrestronXsig:
                         data += await reader.readuntil(b"\xff")
                         header = struct.unpack("BB", data[:2])
                         join = ((header[0] & 0b00000111) << 7 | header[1]) + 1
-                        string = data[2:-1].decode("utf-8")
+                        string = data[2:-1].decode("utf-8", errors="replace")
                         self._serial[join] = string
                         _LOGGER.debug(f"[{self._name}] Got String: {join} = {string}")
                         await self._notify(f"s{join}", string)
                     else:
                         _LOGGER.debug(f"[{self._name}] Unknown Packet: {data.hex()}")
-        except (ConnectionResetError, asyncio.IncompleteReadError, OSError) as err:
+        except (
+            ConnectionResetError,
+            asyncio.IncompleteReadError,
+            asyncio.LimitOverrunError,
+            OSError,
+        ) as err:
             _LOGGER.info(f"[{self._name}] Control system connection closed: {err}")
         finally:
             try:
@@ -165,25 +183,37 @@ class CrestronXsig:
 
     def set_analog(self, join, value):
         """ Send Analog Join to Crestron XSIG symbol """
+        if not 1 <= join <= 1024:
+            _LOGGER.warning(f"[{self._name}] Analog join {join} out of range (1-1024)")
+            return
+        raw_value = int(value)
+        clamped = max(0, min(65535, raw_value))
+        if clamped != raw_value:
+            _LOGGER.warning(
+                f"[{self._name}] Analog value {raw_value} for join {join} clamped to {clamped}"
+            )
         if self._available and self._writer:
             data = struct.pack(
                 ">BBBB",
-                0b11000000 | (value >> 10 & 0b00110000) | (join - 1) >> 7,
+                0b11000000 | (clamped >> 10 & 0b00110000) | (join - 1) >> 7,
                 (join - 1) & 0b01111111,
-                value >> 7 & 0b01111111,
-                value & 0b01111111,
+                clamped >> 7 & 0b01111111,
+                clamped & 0b01111111,
             )
             self._writer.write(data)
-            _LOGGER.debug(f"[{self._name}] Sending Analog: {join}, {value}")
+            _LOGGER.debug(f"[{self._name}] Sending Analog: {join}, {clamped}")
         else:
             _LOGGER.info(f"[{self._name}] Could not send.  No connection to hub")
 
     def set_digital(self, join, value):
         """ Send Digital Join to Crestron XSIG symbol """
+        if not 1 <= join <= 4096:
+            _LOGGER.warning(f"[{self._name}] Digital join {join} out of range (1-4096)")
+            return
         if self._available and self._writer:
             data = struct.pack(
                 ">BB",
-                0b10000000 | (~value << 5 & 0b00100000) | (join - 1) >> 7,
+                0b10000000 | ((0 if value else 1) << 5) | ((join - 1) >> 7),
                 (join - 1) & 0b01111111,
             )
             self._writer.write(data)
@@ -193,14 +223,20 @@ class CrestronXsig:
 
     def set_serial(self, join, string):
         """ Send String Join to Crestron XSIG symbol """
-        if len(string) > 252:
-            _LOGGER.info(f"[{self._name}] Could not send. String too long ({len(string)}>252)")
+        if not 1 <= join <= 1024:
+            _LOGGER.warning(f"[{self._name}] Serial join {join} out of range (1-1024)")
+            return
+        encoded = string.encode("utf-8")
+        if len(encoded) > 252:
+            _LOGGER.warning(
+                f"[{self._name}] Could not send. String too long ({len(encoded)}>252 bytes)"
+            )
             return
         elif self._available and self._writer:
             data = struct.pack(
                 ">BB", 0b11001000 | ((join - 1) >> 7), (join - 1) & 0b01111111
             )
-            data += string.encode()
+            data += encoded
             data += b"\xff"
             self._writer.write(data)
             _LOGGER.debug(f"[{self._name}] Sending Serial: {join}, {string}")
