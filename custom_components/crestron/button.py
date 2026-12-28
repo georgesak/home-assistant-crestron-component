@@ -5,7 +5,8 @@ import voluptuous as vol
 from homeassistant.components.button import ButtonDeviceClass, ButtonEntity
 from homeassistant.const import CONF_NAME, CONF_DEVICE_CLASS
 import homeassistant.helpers.config_validation as cv
-from homeassistant.helpers.event import call_later
+from homeassistant.core import callback
+from homeassistant.helpers.event import async_call_later
 
 from . import get_hub
 from .const import (
@@ -63,10 +64,11 @@ class CrestronButton(CrestronEntity, ButtonEntity):
             self._release_unsub = None
         self._hub.set_digital(self._press_join, True)
         if self._pulse_duration > 0:
+            @callback
             def _release(_now):
                 self._release_unsub = None
                 self._hub.set_digital(self._press_join, False)
 
-            self._release_unsub = call_later(self.hass, self._pulse_duration, _release)
+            self._release_unsub = async_call_later(self.hass, self._pulse_duration, _release)
         else:
             self._hub.set_digital(self._press_join, False)
