@@ -188,7 +188,7 @@ def install_ha_stubs():
     ha_event = types.ModuleType("homeassistant.helpers.event")
     ha_event.TrackTemplate = lambda tpl, variables=None: (tpl, variables)
     ha_event.async_track_template_result = _async_track_template_result
-    ha_event.call_later = _call_later
+    ha_event.async_call_later = _call_later
 
     ha_script = types.ModuleType("homeassistant.helpers.script")
     ha_script.Script = type("Script", (), {"__init__": lambda self, *a, **kw: None})
