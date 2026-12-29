@@ -3,7 +3,8 @@
 import voluptuous as vol
 import homeassistant.helpers.config_validation as cv
 
-from homeassistant.helpers.event import call_later
+from homeassistant.core import callback
+from homeassistant.helpers.event import async_call_later
 from homeassistant.components.cover import (
     CoverDeviceClass,
     CoverEntity,
@@ -112,4 +113,9 @@ class CrestronShade(CrestronEntity, CoverEntity):
 
     async def async_stop_cover(self, **kwargs):
         self._hub.set_digital(self._stop_join, 1)
-        call_later(self.hass, 0.2, lambda _: self._hub.set_digital(self._stop_join, 0))
+
+        @callback
+        def _release(_now):
+            self._hub.set_digital(self._stop_join, 0)
+
+        async_call_later(self.hass, 0.2, _release)
